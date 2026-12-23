@@ -59,15 +59,8 @@ android {
             }
         }
 
-        splits {
-            abi {
-                enable ((gradle.startParameter.taskNames.any { it.contains("Debug") } && splitAPKsForDebugBuilds == "1") ||
-                    (gradle.startParameter.taskNames.any { it.contains("Release") } && splitAPKsForReleaseBuilds == "1"))
-                reset ()
-                include 'armeabi-v7a'
-                universalApk false
-            }
-        }
+        // Android 4.2.2 port: ABI splits are disabled; ndk.abiFilters 'armeabi-v7a' above makes the
+        // single APK contain only armeabi-v7a native libraries (AGP forbids setting both splits and abiFilters).
     }
 
     signingConfigs {
