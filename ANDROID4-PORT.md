@@ -13,17 +13,32 @@ with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
 
 ## Current status (`android4-v0.1`)
 
-- Verified green CI run on branch `android4`: run
-  https://github.com/Patrick-9936/termux-app-android4/actions/runs/51364097359
-  (commit `0ffb59b4b0d8e9bd7efa4da27fe3448856c001b3`). Green runs before it: `844fe4f`
-  (run 51361769946, compile fix) after the broken `bca4423` (run 51357968749).
-- Release `android4-v0.1` is produced by the tag-triggered workflow (tag pushed from the final
-  android4 commit; the workflow uploads the APK + `BUILD-INFO.txt` to the GitHub Release).
+- **Release:** https://github.com/Patrick-9936/termux-app-android4/releases/tag/android4-v0.1
+  - Tag `android4-v0.1` -> commit `3374834d56462ead8d03c29231c869d38372e721` (the code commit the
+    release was built from; later commits only update docs).
+  - Tag build (green): https://github.com/Patrick-9936/termux-app-android4/actions/runs/51366406126
+  - APK asset: `termux-app_0.118.3-android4.2.2_armeabi-v7a-debug.apk`, 31,612,636 bytes,
+    sha256 `42b1da8587df7ba053ed458570d106bfb56f9606e35df719cbf217344a0f64e7` (local copy in
+    `~/port-app/out/`, `BUILD-INFO.txt` next to it).
+  - Reproducible: `0ffb59b` branch run 51364097359 and the tagged commit `3374834` produce the
+    same APK sha256.
+- Branch `android4` prior verified green runs: `3374834` (run 51365751703, blocking lint gate),
+  `0ffb59b` (run 51364097359, terminal-view API 17 fixes), `844fe4f` (run 51361769946, compile
+  fix); the broken commit was `bca4423` (run 51357968749).
 - Lint is now **blocking** on `NewApi` findings (any severity) and on any lint `Error` across
   `:app`, `:termux-shared`, `:terminal-view`, `:terminal-emulator`. Current reports: 0 errors,
   0 `NewApi` findings; only `InlinedApi` warnings for compile-time constants that javac inlines
   (`NotificationManager.IMPORTANCE_HIGH`, `Intent.FLAG_ACTIVITY_NEW_DOCUMENT`,
   `DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD`) and manifest attributes ignored on API 17.
+- APK verified (local `aapt2`/`apksigner`/`readelf` + CI `BUILD-INFO.txt`): package `com.termux`
+  0.118.3 (versionCode 1002), minSdk 17, targetSdk 28, compileSdk 30, native-code `armeabi-v7a`
+  only (`lib/armeabi-v7a/libtermux.so` 9,112 B, `lib/armeabi-v7a/libtermux-bootstrap.so`
+  26,517,608 B); 3 dex files (`classes.dex`, `classes2.dex`, `classes3.dex`) all dex 035;
+  v1 JAR + v2 signatures verify (`META-INF/CERT.SF` + `META-INF/CERT.RSA`); both native libs have
+  `.note.android.ident` API level 0x11 (17), NDK r22b, no `__open_2`/`__register_atfork`;
+  `libtermux.so` undefined symbols are all API-17 libc; `MultiDex.install()` in
+  `TermuxApplication.attachBaseContext`; core library desugaring (desugar_jdk_libs 1.1.5) with
+  `j$/util/...` classes present.
 
 ## Summary of changes
 
