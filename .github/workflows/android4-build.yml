@@ -31,6 +31,11 @@ jobs:
       - name: Setup Android SDK (platform 30, build-tools 30.0.3, NDK 22.1.7171670)
         run: |
           set -e
+          # The preinstalled cmdline-tools sdkmanager requires Java 17+; Gradle/AGP 4.2.2 later needs Java 11,
+          # so only this step runs with the runner's Java 17.
+          export JAVA_HOME="${JAVA_HOME_17_X64:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -38,7 +43,7 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           echo "sdkmanager=$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platforms;android-30" "build-tools;30.0.3" "ndk;22.1.7171670" "platform-tools" >/dev/null
+          "$SDKMANAGER" --install "platforms;android-30" "build-tools;30.0.3" "ndk;22.1.7171670" "platform-tools" 2>&1 | tail -n 20
           ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk"
 
       - name: Cache Gradle
