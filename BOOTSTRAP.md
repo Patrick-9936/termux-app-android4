@@ -16,14 +16,25 @@
    `SYMLINKS.txt` via `OsCompat.symlink`, renames it to `$PREFIX`, and runs
    `etc/termux/bootstrap/termux-bootstrap-second-stage.sh` if present.
 
-## Current placeholder
+## Current bootstrap (android4-v0.2+)
 
-The first green build and release `android4-v0.1` embed the **stock upstream bootstrap**
-`2025.03.28-r1+apt-android-7` (API 24 / Android 7 binaries, ~26.5 MB blob). It is a placeholder
-only: those binaries will not run on Android 4.2.2. The bootstrap replacement mechanism below is
-kept fully functional so the custom API-17 bootstrap can be dropped in without code changes (set
-the repository Variables and re-run the workflow, or push a new `android4-v*` tag for a new
-release).
+Release `android4-v0.1` embedded the **stock upstream API-24 bootstrap** as a placeholder.
+Starting with `android4-v0.2` the workflow embeds the custom API-17 bootstrap
+`bootstrap-arm-api17-compat.zip` from release `bootstrap-api17-v0.2-compat` in
+`Patrick-9936/termux-packages-android4` via the repository Variables:
+
+```
+TERMUX_BOOTSTRAP_ARM_URL    = https://github.com/Patrick-9936/termux-packages-android4/releases/download/bootstrap-api17-v0.2-compat/bootstrap-arm-api17-compat.zip
+TERMUX_BOOTSTRAP_ARM_SHA256 = bf44569d3040abd92e14a869e8c17a96263731d9c239de7cc9b5690102b0dc61
+```
+
+It contains 37 API-17-built packages (apt, dpkg, pkg, bash, dash, coreutils, curl, openssl,
+libc++, termux-exec, termux-tools, ...), the `libandroid-compat.so` shim (compat-v0.2, sha256
+`a9fc7607d172e52d6a6df702a13054cf9de3ec052252e685c375f3345626c5d1`) in `lib/`, and a patched
+`bin/login` that preloads `libandroid-compat.so` first, then `libtermux-exec-ld-preload.so`, with
+the missing-busybox probe replaced by a shell `:` probe. APT points at
+`https://patrick-9936.github.io/termux-packages-android4/apt stable main`. The replacement
+mechanism below remains fully functional for future bootstrap drops.
 
 ## Where to replace it
 
