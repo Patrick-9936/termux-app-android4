@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Rect;
+import android.os.Build;
 import android.text.TextUtils;
 import android.view.ActionMode;
 import android.view.InputDevice;
@@ -164,49 +165,38 @@ public class TextSelectionCursorController implements CursorController {
 
         };
 
-        mActionMode = terminalView.startActionMode(new ActionMode.Callback2() {
-            @Override
-            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                return callback.onCreateActionMode(mode, menu);
-            }
+        // Android 4.2.2 port: ActionMode.TYPE_FLOATING and startActionMode(Callback2, int) were
+        // added in API 23. On API 17-22 use the classic ActionMode callback (contextual action bar).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            mActionMode = Api23ActionModeHelper.startFloatingActionMode(terminalView, callback, this);
+        } else {
+            mActionMode = terminalView.startActionMode(callback);
+        }
+    }
 
-            @Override
-            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                return false;
-            }
+    /**
+     * Android 4.2.2 port: computes the selection bounds for {@code ActionMode.Callback2#onGetContentRect}
+     * (API 23+ floating toolbar). Only called from {@link Api23ActionModeHelper} on API >= 23.
+     */
+    void computeSelectionContentRect(Rect outRect) {
+        int x1 = Math.round(mSelX1 * terminalView.mRenderer.getFontWidth());
+        int x2 = Math.round(mSelX2 * terminalView.mRenderer.getFontWidth());
+        int y1 = Math.round((mSelY1 - 1 - terminalView.getTopRow()) * terminalView.mRenderer.getFontLineSpacing());
+        int y2 = Math.round((mSelY2 + 1 - terminalView.getTopRow()) * terminalView.mRenderer.getFontLineSpacing());
 
-            @Override
-            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
-                return callback.onActionItemClicked(mode, item);
-            }
+        if (x1 > x2) {
+            int tmp = x1;
+            x1 = x2;
+            x2 = tmp;
+        }
 
-            @Override
-            public void onDestroyActionMode(ActionMode mode) {
-                // Ignore.
-            }
+        int terminalBottom = terminalView.getBottom();
+        int top = y1 + mHandleHeight;
+        int bottom = y2 + mHandleHeight;
+        if (top > terminalBottom) top = terminalBottom;
+        if (bottom > terminalBottom) bottom = terminalBottom;
 
-            @Override
-            public void onGetContentRect(ActionMode mode, View view, Rect outRect) {
-                int x1 = Math.round(mSelX1 * terminalView.mRenderer.getFontWidth());
-                int x2 = Math.round(mSelX2 * terminalView.mRenderer.getFontWidth());
-                int y1 = Math.round((mSelY1 - 1 - terminalView.getTopRow()) * terminalView.mRenderer.getFontLineSpacing());
-                int y2 = Math.round((mSelY2 + 1 - terminalView.getTopRow()) * terminalView.mRenderer.getFontLineSpacing());
-
-                if (x1 > x2) {
-                    int tmp = x1;
-                    x1 = x2;
-                    x2 = tmp;
-                }
-
-                int terminalBottom = terminalView.getBottom();
-                int top = y1 + mHandleHeight;
-                int bottom = y2 + mHandleHeight;
-                if (top > terminalBottom) top = terminalBottom;
-                if (bottom > terminalBottom) bottom = terminalBottom;
-
-                outRect.set(x1, top, x2, bottom);
-            }
-        }, ActionMode.TYPE_FLOATING);
+        outRect.set(x1, top, x2, bottom);
     }
 
     @Override
