@@ -64,6 +64,13 @@ jobs:
           restore-keys: bootstrap-arm-
 
       - name: Build debug APK (armeabi-v7a, API 17)
+        # Optional custom bootstrap (e.g. API-17 bootstrap from another agent): set repository
+        # Variables TERMUX_BOOTSTRAP_ARM_URL (+ optional _SHA256) or TERMUX_BOOTSTRAP_ARM_FILE.
+        # See BOOTSTRAP.md.
+        env:
+          TERMUX_BOOTSTRAP_ARM_URL: ${{ vars.TERMUX_BOOTSTRAP_ARM_URL }}
+          TERMUX_BOOTSTRAP_ARM_SHA256: ${{ vars.TERMUX_BOOTSTRAP_ARM_SHA256 }}
+          TERMUX_BOOTSTRAP_ARM_FILE: ${{ vars.TERMUX_BOOTSTRAP_ARM_FILE }}
         run: |
           set -e
           chmod +x gradlew
@@ -116,7 +123,7 @@ jobs:
       - name: Lint (NewApi scan, non-blocking)
         continue-on-error: true
         run: |
-          ./gradlew --no-daemon lintDebug || true
+          ./gradlew --no-daemon :app:lintDebug :termux-shared:lintDebug :terminal-view:lintDebug :terminal-emulator:lintDebug || true
           echo "=== NewApi / InlinedApi / UnusedAttribute findings ==="
           for x in $(find . -path '*/build/reports/lint-results-debug.xml'); do
             echo "--- $x"

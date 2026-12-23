@@ -217,7 +217,29 @@ public class TermuxOpenReceiver extends BroadcastReceiver {
                 throw new IllegalArgumentException(e);
             }
 
-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode));
+            return ParcelFileDescriptor.open(file, parseModeCompat(mode));
+        }
+    }
+
+    /**
+     * Android 4.2.2 port: ParcelFileDescriptor.parseMode() and the ParcelFileDescriptor.MODE_*
+     * constants were added in API 19. This mirrors AOSP's ParcelFileDescriptor.parseMode() using
+     * the same literal mode bits (they are stable Linux open(2) flags) so the content provider
+     * works on API 17.
+     */
+    private static int parseModeCompat(String mode) {
+        if ("r".equals(mode)) {
+            return 0x10000000; // MODE_READ_ONLY
+        } else if ("w".equals(mode) || "wt".equals(mode)) {
+            return 0x20000000 | 0x08000000 | 0x04000000; // MODE_WRITE_ONLY | MODE_CREATE | MODE_TRUNCATE
+        } else if ("wa".equals(mode)) {
+            return 0x20000000 | 0x08000000 | 0x02000000; // MODE_WRITE_ONLY | MODE_CREATE | MODE_APPEND
+        } else if ("rw".equals(mode)) {
+            return 0x30000000 | 0x08000000; // MODE_READ_WRITE | MODE_CREATE
+        } else if ("rwt".equals(mode)) {
+            return 0x30000000 | 0x08000000 | 0x04000000; // MODE_READ_WRITE | MODE_CREATE | MODE_TRUNCATE
+        } else {
+            throw new IllegalArgumentException("Bad mode '" + mode + "'");
         }
     }
 

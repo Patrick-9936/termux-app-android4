@@ -302,7 +302,9 @@ public final class TermuxService extends Service implements TermuxTask.TermuxTas
         mWifiLock.acquire();
 
         String packageName = getPackageName();
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+        // Android 4.2.2 port: PowerManager.isIgnoringBatteryOptimizations() and the battery
+        // optimization whitelist intent were added in API 23 (Doze does not exist on API 17).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !pm.isIgnoringBatteryOptimizations(packageName)) {
             Intent whitelist = new Intent();
             whitelist.setAction(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
             whitelist.setData(Uri.parse("package:" + packageName));

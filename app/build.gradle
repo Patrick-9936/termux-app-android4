@@ -166,20 +166,17 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
     def envFile = System.getenv("TERMUX_BOOTSTRAP_" + archUpper + "_FILE")
     def envUrl = System.getenv("TERMUX_BOOTSTRAP_" + archUpper + "_URL")
     def envSha = System.getenv("TERMUX_BOOTSTRAP_" + archUpper + "_SHA256")
+    if (envFile == "") envFile = null
+    if (envUrl == "") envUrl = null
+    if (envSha == "") envSha = null
 
     def remoteUrl = "https://github.com/termux/termux-packages/releases/download/bootstrap-" + version + "/bootstrap-" + arch + ".zip"
     def expected = expectedChecksum
     if (envFile) {
-        if (envSha) {
-            expected = envSha
-        } else {
-            expected = ""
-            logger.quiet("Using local bootstrap override " + envFile + " for " + arch + " without checksum verification")
-        }
+        expected = envSha ?: ""
     } else if (envUrl) {
         remoteUrl = envUrl
         expected = envSha ?: ""
-        logger.quiet("Using bootstrap URL override " + remoteUrl + " for " + arch)
     } else if (envSha) {
         expected = envSha
     }
@@ -205,6 +202,7 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
     if (envFile) {
         def src = new File(envFile)
         if (!src.exists()) throw new GradleException("TERMUX_BOOTSTRAP_" + archUpper + "_FILE does not exist: " + envFile)
+        logger.quiet("Copying bootstrap override " + envFile + " to " + localUrl)
         file.parentFile.mkdirs()
         file.delete()
         def copyIn = new FileInputStream(src)
@@ -217,16 +215,28 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
             copyIn.close()
             copyOut.close()
         }
+        def copiedChecksum = sha256Of(file)
+        logger.quiet("Bootstrap " + arch + " override sha256: " + copiedChecksum)
+        if (expected != "" && copiedChecksum != expected) {
+            file.delete()
+            throw new GradleException("Wrong checksum for TERMUX_BOOTSTRAP_" + archUpper + "_FILE " + envFile + ": expected: " + expected + ", actual: " + copiedChecksum)
+        }
+        return
     }
 
     if (file.exists()) {
-        def checksum = sha256Of(file)
-        logger.quiet("Bootstrap " + arch + " local sha256: " + checksum)
-        if (expected == "" || checksum == expected) {
-            return
-        } else {
-            logger.quiet("Deleting old local file with wrong hash: " + localUrl)
+        if (envUrl && expected == "") {
+            logger.quiet("Ignoring existing local bootstrap file because a URL override without checksum is set: " + localUrl)
             file.delete()
+        } else {
+            def checksum = sha256Of(file)
+            logger.quiet("Bootstrap " + arch + " local sha256: " + checksum)
+            if (expected == "" || checksum == expected) {
+                return
+            } else {
+                logger.quiet("Deleting old local file with wrong hash: " + localUrl)
+                file.delete()
+            }
         }
     }
 

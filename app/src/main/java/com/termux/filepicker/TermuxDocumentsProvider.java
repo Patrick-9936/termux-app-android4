@@ -31,6 +31,9 @@ import java.util.LinkedList;
  * offering two different ways of accessing your stored data. This would be confusing for users."
  * - http://developer.android.com/guide/topics/providers/document-provider.html#43
  */
+// Android 4.2.2 port: DocumentsProvider was added in API 19. This class is intentionally NOT
+// declared in AndroidManifest.xml (see the comment there); on API 17 it is never loaded.
+@android.annotation.TargetApi(android.os.Build.VERSION_CODES.KITKAT)
 public class TermuxDocumentsProvider extends DocumentsProvider {
 
     private static final String ALL_MIME_TYPES = "*/*";

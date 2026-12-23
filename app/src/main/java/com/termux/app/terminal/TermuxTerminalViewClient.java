@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -187,7 +188,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             }
         }
 
-        if (!term.isMouseTrackingActive() && !e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+        if (!term.isMouseTrackingActive() && !isFromSourceCompat(e, InputDevice.SOURCE_MOUSE)) {
             if (!KeyboardUtils.areDisableSoftKeyboardFlagsSet(mActivity))
                 KeyboardUtils.showSoftKeyboard(mActivity, mActivity.getTerminalView());
             else
@@ -758,4 +759,14 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             session.getEmulator().paste(text);
     }
 
+
+    /**
+     * Android 4.2.2 port: InputEvent.isFromSource() was added in API 18; use the equivalent
+     * source-bit test on API 17 (InputEvent.getSource() exists since API 9).
+     */
+    private static boolean isFromSourceCompat(android.view.InputEvent event, int source) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2)
+            return event.isFromSource(source);
+        return (event.getSource() & source) == source;
+    }
 }
