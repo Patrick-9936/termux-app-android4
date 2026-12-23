@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Android 4.2.2 (API 17) port: upstream used android:style/Theme.Material.* (API 21+), which does
+        not exist on API 17 and crashes the activity on launch. Use AppCompat equivalents (AppCompatActivity
+        requires a Theme.AppCompat descendant anyway). Platform attributes newer than API 17 are ignored
+        by the system at runtime, AppCompat attributes drive pre-21 styling.
+    -->
+    <style name="Theme.Termux" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#FF000000</item>
+        <item name="colorPrimaryDark">#FF000000</item>
+        <item name="colorAccent">#212121</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="alertDialogTheme">@style/TermuxAlertDialogStyle</item>
+
+        <!-- Seen in buttons on left drawer: -->
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:colorPrimary">#FF000000</item>
+        <item name="android:colorAccent">#212121</item>
+        <item name="android:alertDialogTheme">@style/TermuxAlertDialogStyle</item>
+        <!-- Avoid action mode toolbar pushing down terminal content when
+             selecting text on pre-6.0 (non-floating toolbar). -->
+        <item name="android:windowActionModeOverlay">true</item>
+
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+
+        <!-- https://developer.android.com/training/tv/start/start.html#transition-color -->
+        <item name="android:windowAllowReturnTransitionOverlap">true</item>
+        <item name="android:windowAllowEnterTransitionOverlap">true</item>
+    </style>
+
+
+    <!-- See https://developer.android.com/training/material/theme.html for how to customize the Material theme. -->
+    <!-- NOTE: Cannot use "Light." since it hides the terminal scrollbar on the default black background. -->
+    <style name="Theme.Termux.Black" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#FF000000</item>
+        <item name="colorPrimaryDark">#FF000000</item>
+        <item name="colorAccent">#FDFDFD</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="alertDialogTheme">@style/TermuxAlertDialogStyle</item>
+
+        <!-- Seen in buttons on left drawer: -->
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:colorPrimary">#FF000000</item>
+        <item name="android:colorAccent">#FDFDFD</item>
+        <item name="android:alertDialogTheme">@style/TermuxAlertDialogStyle</item>
+        <!-- Avoid action mode toolbar pushing down terminal content when
+             selecting text on pre-6.0 (non-floating toolbar). -->
+        <item name="android:windowActionModeOverlay">true</item>
+
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+
+        <!-- https://developer.android.com/training/tv/start/start.html#transition-color -->
+        <item name="android:windowAllowReturnTransitionOverlap">true</item>
+        <item name="android:windowAllowEnterTransitionOverlap">true</item>
+    </style>
+
+
+    <style name="TermuxAlertDialogStyle" parent="Theme.AppCompat.Light.Dialog.Alert">
+        <!-- Seen in buttons on alert dialog: -->
+        <item name="colorAccent">#212121</item>
+        <item name="android:colorAccent">#212121</item>
+    </style>
+
+</resources>

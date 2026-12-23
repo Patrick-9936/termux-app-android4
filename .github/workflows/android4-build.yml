@@ -1,0 +1,136 @@
+name: Android 4.2.2 (API 17) build
+
+on:
+  push:
+    branches:
+      - android4
+    tags:
+      - 'android4-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android4-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Setup Android SDK (platform 30, build-tools 30.0.3, NDK 22.1.7171670)
+        run: |
+          set -e
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "sdkmanager=$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-30" "build-tools;30.0.3" "ndk;22.1.7171670" "platform-tools" >/dev/null
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '**/build.gradle', 'gradle.properties', 'settings.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Cache stock bootstrap placeholder (arm)
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/cpp/bootstrap-arm.zip
+          key: bootstrap-arm-2025.03.28-r1-apt-android-7
+          restore-keys: bootstrap-arm-
+
+      - name: Build debug APK (armeabi-v7a, API 17)
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Inspect and collect APK
+        run: |
+          set -e
+          mkdir -p dist
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          echo "Built APK: $APK"
+          test -n "$APK"
+          OUT="dist/termux-app_0.118.3-android4.2.2_armeabi-v7a-debug.apk"
+          cp "$APK" "$OUT"
+          ls -lh dist
+          BT="$ANDROID_HOME/build-tools/30.0.3"
+
+          echo "=== aapt2 badging ==="
+          "$BT/aapt2" dump badging "$OUT" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:|application-label:)" || true
+
+          echo "=== apksigner verify ==="
+          "$BT/apksigner" verify --verbose --print-certs "$OUT"
+
+          echo "=== APK entries of interest ==="
+          unzip -l "$OUT" | grep -E "lib/|classes.*\.dex|META-INF/.*\.(RSA|DSA|EC|SF)|resources\.arsc" || true
+
+          echo "=== DEX headers ==="
+          WORK="$RUNNER_TEMP/dexcheck"
+          rm -rf "$WORK" && mkdir -p "$WORK"
+          for d in $(unzip -Z1 "$OUT" | grep -E '^classes[0-9]*\.dex$'); do
+            unzip -p "$OUT" "$d" > "$WORK/$d"
+            echo -n "$d: "
+            "$BT/dexdump" -f "$WORK/$d" | grep -m1 -E "dex version" || true
+          done
+          echo "Total dex files: $(unzip -Z1 "$OUT" | grep -cE '^classes[0-9]*\.dex$')"
+
+          echo "=== native libs ==="
+          unzip -l "$OUT" | grep -E "lib/armeabi-v7a/.*\.so" || true
+
+          # Save a machine-readable summary next to the APK for the artifact.
+          {
+            echo "commit=$GITHUB_SHA"
+            echo "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "sha256=$(sha256sum "$OUT" | cut -d' ' -f1)"
+            "$BT/aapt2" dump badging "$OUT" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:)" || true
+            "$BT/apksigner" verify --verbose "$OUT" 2>&1 || true
+          } > dist/BUILD-INFO.txt
+          cat dist/BUILD-INFO.txt
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: termux-app-android4-debug-apk
+          path: |
+            dist/*.apk
+            dist/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GitHub Release (tag android4-v*)
+        if: startsWith(github.ref, 'refs/tags/android4-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/BUILD-INFO.txt
+          generate_release_notes: true
+          body: |
+            Termux 0.118.3 port for Android 4.2.2 (API 17), armeabi-v7a only.
+
+            - minSdkVersion 17, targetSdkVersion 28, compileSdkVersion 30
+            - Legacy multidex + core library desugaring (desugar_jdk_libs 1.1.5)
+            - libtermux.so rebuilt from source with NDK 22.1.7171670, APP_PLATFORM=android-17
+            - Stock API-24 bootstrap embedded as placeholder (see BOOTSTRAP.md for replacement)
+            - Built by GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

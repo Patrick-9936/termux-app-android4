@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 17 fallback for drawable-v21/session_ripple.xml (ripple is API 21+; inflating it on API 17 crashes). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@android:color/white" />
+</shape>

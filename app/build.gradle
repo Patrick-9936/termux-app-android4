@@ -1,0 +1,282 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    compileSdkVersion project.properties.compileSdkVersion.toInteger()
+    buildToolsVersion "30.0.3"
+    ndkVersion = System.getenv("JITPACK_NDK_VERSION") ?: project.properties.ndkVersion
+    def appVersionName = System.getenv("TERMUX_APP_VERSION_NAME") ?: ""
+    def apkVersionTag = System.getenv("TERMUX_APK_VERSION_TAG") ?: ""
+    def splitAPKsForDebugBuilds = System.getenv("TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS") ?: "1"
+    def splitAPKsForReleaseBuilds = System.getenv("TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS") ?: "0" // F-Droid does not support split APKs #1904
+
+    dependencies {
+        implementation "androidx.annotation:annotation:1.3.0"
+        implementation "androidx.core:core:1.6.0"
+        implementation "androidx.drawerlayout:drawerlayout:1.1.1"
+        implementation "androidx.preference:preference:1.1.1"
+        implementation "androidx.viewpager:viewpager:1.0.0"
+        implementation "com.google.guava:guava:24.1-jre"
+        implementation "io.noties.markwon:core:$markwonVersion"
+        implementation "io.noties.markwon:ext-strikethrough:$markwonVersion"
+        implementation "io.noties.markwon:linkify:$markwonVersion"
+        implementation "io.noties.markwon:recycler:$markwonVersion"
+
+        implementation project(":terminal-view")
+        implementation project(":termux-shared")
+    }
+
+    defaultConfig {
+        applicationId "com.termux"
+        minSdkVersion project.properties.minSdkVersion.toInteger()
+        targetSdkVersion project.properties.targetSdkVersion.toInteger()
+        versionCode 1002
+        versionName "0.118.3"
+
+        // Android 4.2.2 (API 17) port: dex 035 + legacy multidex support.
+        multiDexEnabled true
+        // Android 4.2.2 port: only 32-bit ARM is supported by the target tablet.
+        ndk {
+            abiFilters 'armeabi-v7a'
+        }
+
+        if (appVersionName) versionName = appVersionName
+        validateVersionName(versionName)
+
+        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.termux"
+        manifestPlaceholders.TERMUX_APP_NAME = "Termux"
+        manifestPlaceholders.TERMUX_API_APP_NAME = "Termux:API"
+        manifestPlaceholders.TERMUX_BOOT_APP_NAME = "Termux:Boot"
+        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "Termux:Float"
+        manifestPlaceholders.TERMUX_STYLING_APP_NAME = "Termux:Styling"
+        manifestPlaceholders.TERMUX_TASKER_APP_NAME = "Termux:Tasker"
+        manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "Termux:Widget"
+
+        externalNativeBuild {
+            ndkBuild {
+                cFlags "-std=c11", "-Wall", "-Wextra", "-Werror", "-Os", "-fno-stack-protector", "-Wl,--gc-sections"
+            }
+        }
+
+        splits {
+            abi {
+                enable ((gradle.startParameter.taskNames.any { it.contains("Debug") } && splitAPKsForDebugBuilds == "1") ||
+                    (gradle.startParameter.taskNames.any { it.contains("Release") } && splitAPKsForReleaseBuilds == "1"))
+                reset ()
+                include 'armeabi-v7a'
+                universalApk false
+            }
+        }
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('dev_keystore.jks')
+            keyAlias 'alias'
+            storePassword 'xrj45yWGLbsO7W0v'
+            keyPassword 'xrj45yWGLbsO7W0v'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources false // Reproducible builds
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+
+        debug {
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        // Android 4.2.2 port: desugar java.util.function/stream/time/Optional for API < 24.
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path "src/main/cpp/Android.mk"
+        }
+    }
+
+    lintOptions {
+        disable 'ProtectedPermissions'
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            if (variant.buildType.name == "debug") {
+                def abi = output.getFilter(com.android.build.OutputFile.ABI)
+                outputFileName = new File("termux-app_" + (apkVersionTag ? apkVersionTag : "debug") + "_" + (abi ? abi : "universal") + ".apk")
+            } else if (variant.buildType.name == "release") {
+                def abi = output.getFilter(com.android.build.OutputFile.ABI)
+                outputFileName = new File("termux-app_" + (apkVersionTag ? apkVersionTag : "release") + "_" + (abi ? abi : "universal") + ".apk")
+            }
+        }
+    }
+
+}
+
+dependencies {
+    implementation "androidx.multidex:multidex:2.0.1"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.4"
+}
+
+task versionName {
+    doLast {
+        print android.defaultConfig.versionName
+    }
+}
+
+def validateVersionName(String versionName) {
+    // https://semver.org/spec/v2.0.0.html#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string
+    // ^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$
+    if (!java.util.regex.Pattern.matches("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?\$", versionName))
+        throw new GradleException("The versionName '"  + versionName + "' is not a valid version as per semantic version '2.0.0' spec in the format 'major.minor.patch(-prerelease)(+buildmetadata)'. https://semver.org/spec/v2.0.0.html.")
+}
+
+// Android 4.2.2 port: the embedded bootstrap blob is replaceable without editing this file.
+//
+// Per-arch overrides (arch is one of aarch64, arm, i686, x86_64; ARM = the armeabi-v7a blob):
+//   TERMUX_BOOTSTRAP_<ARCH>_FILE    path to a local bootstrap-<arch>.zip to copy in (checksum optional)
+//   TERMUX_BOOTSTRAP_<ARCH>_URL     alternative download URL (checksum optional)
+//   TERMUX_BOOTSTRAP_<ARCH>_SHA256  expected SHA-256 (required for URL if you want verification,
+//                                   optional for FILE; when set it is enforced)
+// If only the URL is set, the stock checksum is ignored (custom blob); if only SHA256 is set, the
+// stock URL is used with the new checksum. See BOOTSTRAP.md.
+// A file already placed at app/src/main/cpp/bootstrap-<arch>.zip is reused if its SHA-256 matches
+// the effective expected checksum.
+def downloadBootstrap(String arch, String expectedChecksum, String version) {
+    def localUrl = "src/main/cpp/bootstrap-" + arch + ".zip"
+    def file = new File(projectDir, localUrl)
+
+    def archUpper = arch.toUpperCase()
+    def envFile = System.getenv("TERMUX_BOOTSTRAP_" + archUpper + "_FILE")
+    def envUrl = System.getenv("TERMUX_BOOTSTRAP_" + archUpper + "_URL")
+    def envSha = System.getenv("TERMUX_BOOTSTRAP_" + archUpper + "_SHA256")
+
+    def remoteUrl = "https://github.com/termux/termux-packages/releases/download/bootstrap-" + version + "/bootstrap-" + arch + ".zip"
+    def expected = expectedChecksum
+    if (envFile) {
+        if (envSha) {
+            expected = envSha
+        } else {
+            expected = ""
+            logger.quiet("Using local bootstrap override " + envFile + " for " + arch + " without checksum verification")
+        }
+    } else if (envUrl) {
+        remoteUrl = envUrl
+        expected = envSha ?: ""
+        logger.quiet("Using bootstrap URL override " + remoteUrl + " for " + arch)
+    } else if (envSha) {
+        expected = envSha
+    }
+
+    def sha256Of = { File f ->
+        def d = java.security.MessageDigest.getInstance("SHA-256")
+        def buffer = new byte[8192]
+        def input = new FileInputStream(f)
+        try {
+            while (true) {
+                def readBytes = input.read(buffer)
+                if (readBytes < 0) break
+                d.update(buffer, 0, readBytes)
+            }
+        } finally {
+            input.close()
+        }
+        def checksum = new BigInteger(1, d.digest()).toString(16)
+        while (checksum.length() < 64) { checksum = "0" + checksum }
+        return checksum
+    }
+
+    if (envFile) {
+        def src = new File(envFile)
+        if (!src.exists()) throw new GradleException("TERMUX_BOOTSTRAP_" + archUpper + "_FILE does not exist: " + envFile)
+        file.parentFile.mkdirs()
+        file.delete()
+        def copyIn = new FileInputStream(src)
+        def copyOut = new FileOutputStream(file)
+        try {
+            def copyBuf = new byte[8192]
+            def copyLen
+            while ((copyLen = copyIn.read(copyBuf)) > 0) copyOut.write(copyBuf, 0, copyLen)
+        } finally {
+            copyIn.close()
+            copyOut.close()
+        }
+    }
+
+    if (file.exists()) {
+        def checksum = sha256Of(file)
+        logger.quiet("Bootstrap " + arch + " local sha256: " + checksum)
+        if (expected == "" || checksum == expected) {
+            return
+        } else {
+            logger.quiet("Deleting old local file with wrong hash: " + localUrl)
+            file.delete()
+        }
+    }
+
+    logger.quiet("Downloading " + remoteUrl + " ...")
+
+    file.parentFile.mkdirs()
+    def out = new BufferedOutputStream(new FileOutputStream(file))
+
+    def connection = new URL(remoteUrl).openConnection()
+    connection.setInstanceFollowRedirects(true)
+    def netIn = connection.inputStream
+    def netBuf = new byte[8192]
+    def netLen
+    while ((netLen = netIn.read(netBuf)) > 0) out.write(netBuf, 0, netLen)
+    netIn.close()
+    out.close()
+
+    def checksum = sha256Of(file)
+    logger.quiet("Bootstrap " + arch + " downloaded sha256: " + checksum)
+    if (expected != "" && checksum != expected) {
+        file.delete()
+        throw new GradleException("Wrong checksum for " + remoteUrl + ": expected: " + expected + ", actual: " + checksum)
+    }
+}
+
+clean {
+    doLast {
+        def tree = fileTree(new File(projectDir, 'src/main/cpp'))
+        tree.include 'bootstrap-*.zip'
+        tree.each { it.delete() }
+    }
+}
+
+task downloadBootstraps() {
+    doLast {
+        def version = "2025.03.28-r1+apt-android-7"
+        // Android 4.2.2 port: only armeabi-v7a (bootstrap-arm.zip) is built and bundled.
+        downloadBootstrap("arm",     "f3bb9d1b32552b34fff41861dbf193ec5ba2848d67d779ac1c7256da6640f85d", version)
+    }
+}
+
+afterEvaluate {
+    android.applicationVariants.all { variant ->
+        variant.javaCompileProvider.get().dependsOn(downloadBootstraps)
+    }
+}
