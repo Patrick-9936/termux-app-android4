@@ -112,6 +112,20 @@ public class TermuxShellUtils {
 
         environment.add("ANDROID__BUILD_VERSION_SDK=" + Build.VERSION.SDK_INT);
 
+        // Android 4.2.2 (API 17) port: bionic before API 24 ignores DT_RUNPATH, so Termux prefix
+        // ELF binaries (dash as $PREFIX/bin/sh, $PREFIX/bin/login, dpkg, ...) cannot find NEEDED
+        // libraries such as libandroid-support.so unless $PREFIX/lib is in LD_LIBRARY_PATH. This
+        // affects the bootstrap second stage (shebang #!$PREFIX/bin/sh), the login shell and every
+        // TermuxTask/TermuxSession. Prepend $PREFIX/lib, preserving any existing value without
+        // duplicates. libandroid-compat.so must be preloaded before termux-exec; only files that
+        // actually exist are added (before bootstrap extraction no prefix libs exist yet).
+        environment.add("LD_LIBRARY_PATH=" + buildTermuxLdLibraryPath(System.getenv("LD_LIBRARY_PATH")));
+        if (!isFailSafe) {
+            String ldPreload = buildTermuxLdPreload(System.getenv("LD_PRELOAD"));
+            if (ldPreload != null)
+                environment.add("LD_PRELOAD=" + ldPreload);
+        }
+
         if (isFailSafe) {
             // Keep the default path so that system binaries can be used in the failsafe session.
             environment.add("PATH= " + System.getenv("PATH"));
@@ -123,6 +137,68 @@ public class TermuxShellUtils {
         }
 
         return environment.toArray(new String[0]);
+    }
+
+    /**
+     * Build the Termux LD_LIBRARY_PATH value: {@code $PREFIX/lib} first, followed by any existing
+     * entries (if provided), without duplicates.
+     */
+    public static String buildTermuxLdLibraryPath(String existing) {
+        List<String> entries = new ArrayList<>();
+        addPathEntryIfAbsent(entries, TermuxConstants.TERMUX_LIB_PREFIX_DIR_PATH);
+        if (existing != null) {
+            for (String entry : existing.split(":"))
+                addPathEntryIfAbsent(entries, entry);
+        }
+        return joinPathEntries(entries);
+    }
+
+    /**
+     * Build the Termux LD_PRELOAD value for API 17 prefix launches: {@code libandroid-compat.so}
+     * first, then {@code libtermux-exec-ld-preload.so} (or the legacy {@code libtermux-exec.so}),
+     * each only if the file exists in {@code $PREFIX/lib}; existing user-provided entries are
+     * preserved after them, without duplicates or double-prefixing. Returns {@code null} if no
+     * entry is available.
+     */
+    public static String buildTermuxLdPreload(String existing) {
+        List<String> entries = new ArrayList<>();
+        File compatLib = new File(TermuxConstants.TERMUX_LIB_PREFIX_DIR_PATH, "libandroid-compat.so");
+        if (compatLib.isFile())
+            addPathEntryIfAbsent(entries, compatLib.getAbsolutePath());
+        File termuxExecLib = new File(TermuxConstants.TERMUX_LIB_PREFIX_DIR_PATH, "libtermux-exec-ld-preload.so");
+        if (!termuxExecLib.isFile())
+            termuxExecLib = new File(TermuxConstants.TERMUX_LIB_PREFIX_DIR_PATH, "libtermux-exec.so");
+        if (termuxExecLib.isFile())
+            addPathEntryIfAbsent(entries, termuxExecLib.getAbsolutePath());
+        if (existing != null) {
+            for (String entry : existing.split(":"))
+                addPathEntryIfAbsent(entries, entry);
+        }
+        return entries.isEmpty() ? null : joinPathEntries(entries);
+    }
+
+    private static void addPathEntryIfAbsent(List<String> entries, String path) {
+        if (path == null) return;
+        String value = path.trim();
+        if (value.isEmpty()) return;
+        while (value.length() > 1 && value.endsWith("/"))
+            value = value.substring(0, value.length() - 1);
+        for (String entry : entries) {
+            String existing = entry;
+            while (existing.length() > 1 && existing.endsWith("/"))
+                existing = existing.substring(0, existing.length() - 1);
+            if (existing.equals(value)) return;
+        }
+        entries.add(value);
+    }
+
+    private static String joinPathEntries(List<String> entries) {
+        StringBuilder builder = new StringBuilder();
+        for (String entry : entries) {
+            if (builder.length() > 0) builder.append(':');
+            builder.append(entry);
+        }
+        return builder.toString();
     }
 
     public static void addToEnvIfPresent(List<String> environment, String name) {
