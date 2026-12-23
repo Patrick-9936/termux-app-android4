@@ -123,7 +123,7 @@ jobs:
       - name: Lint (NewApi scan, non-blocking)
         continue-on-error: true
         run: |
-          ./gradlew --no-daemon :app:lintDebug :termux-shared:lintDebug :terminal-view:lintDebug :terminal-emulator:lintDebug || true
+          ./gradlew --no-daemon --continue :app:lintDebug :termux-shared:lintDebug :terminal-view:lintDebug :terminal-emulator:lintDebug || true
           echo "=== NewApi / InlinedApi / UnusedAttribute findings ==="
           for x in $(find . -path '*/build/reports/lint-results-debug.xml'); do
             echo "--- $x"

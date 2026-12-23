@@ -7,6 +7,10 @@
 
 package com.termux.shared.file;
 
+import android.os.Build;
+
+import androidx.annotation.RequiresApi;
+
 import com.google.common.io.MoreFiles;
 import com.google.common.io.RecursiveDeleteOption;
 
@@ -16,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.StandardCopyOption;
 
+@RequiresApi(api = Build.VERSION_CODES.O)
 final class FileUtilsApi26 {
 
     private FileUtilsApi26() { }

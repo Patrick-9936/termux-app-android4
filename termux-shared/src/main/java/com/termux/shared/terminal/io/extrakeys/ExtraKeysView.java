@@ -26,7 +26,9 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.GridLayout;
+// Android 4.2.2 port: framework android.widget.GridLayout weight specs (spec(start, size, weight))
+// require API 21. Use AndroidX GridLayout (same API, works on API 14+) instead.
+import androidx.gridlayout.widget.GridLayout;
 import android.widget.PopupWindow;
 
 import androidx.annotation.NonNull;
@@ -219,6 +221,7 @@ public final class ExtraKeysView extends GridLayout {
 
 
     /** Get {@link #mRepetitiveKeys}. */
+    @SuppressLint("NewApi") // Java 8 streams are desugared to j$/util/stream by D8 (desugar_jdk_libs)
     public List<String> getRepetitiveKeys() {
         if (mRepetitiveKeys == null) return null;
         return mRepetitiveKeys.stream().map(String::new).collect(Collectors.toList());
@@ -231,18 +234,21 @@ public final class ExtraKeysView extends GridLayout {
 
 
     /** Get {@link #mSpecialButtons}. */
+    @SuppressLint("NewApi") // Java 8 streams are desugared to j$/util/stream by D8 (desugar_jdk_libs)
     public Map<SpecialButton, SpecialButtonState> getSpecialButtons() {
         if (mSpecialButtons == null) return null;
         return mSpecialButtons.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     /** Get {@link #mSpecialButtonsKeys}. */
+    @SuppressLint("NewApi") // Java 8 streams are desugared to j$/util/stream by D8 (desugar_jdk_libs)
     public Set<String> getSpecialButtonsKeys() {
         if (mSpecialButtonsKeys == null) return null;
         return mSpecialButtonsKeys.stream().map(String::new).collect(Collectors.toSet());
     }
 
     /** Set {@link #mSpecialButtonsKeys}. Must not be {@code null}. */
+    @SuppressLint("NewApi") // Java 8 streams are desugared to j$/util/stream by D8 (desugar_jdk_libs)
     public void setSpecialButtons(@NonNull Map<SpecialButton, SpecialButtonState> specialButtons) {
         mSpecialButtons = specialButtons;
         mSpecialButtonsKeys = this.mSpecialButtons.keySet().stream().map(SpecialButton::getKey).collect(Collectors.toSet());

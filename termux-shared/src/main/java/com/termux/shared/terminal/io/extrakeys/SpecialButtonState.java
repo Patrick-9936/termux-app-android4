@@ -1,5 +1,6 @@
 package com.termux.shared.terminal.io.extrakeys;
 
+import android.annotation.SuppressLint;
 import android.widget.Button;
 
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ public class SpecialButtonState {
     }
 
     /** Set {@link #isActive}. */
+    @SuppressLint("NewApi") // Iterable.forEach is desugared to j$/lang/Iterable$-EL by D8
     public void setIsActive(boolean value) {
         isActive = value;
         buttons.forEach(button -> button.setTextColor(value ? mExtraKeysView.getButtonActiveTextColor() : mExtraKeysView.getButtonTextColor()));

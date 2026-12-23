@@ -1,5 +1,6 @@
 package com.termux.shared.terminal.io.extrakeys;
 
+import android.annotation.SuppressLint;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
@@ -59,6 +60,7 @@ public class ExtraKeyButton {
      * @param extraKeyAliasMap The {@link ExtraKeysConstants.ExtraKeyDisplayMap} that defines the
      *                           aliases for the actual key names.
      */
+    @SuppressLint("NewApi") // Java 8 streams are desugared to j$.util.stream by D8 (desugar_jdk_libs)
     public ExtraKeyButton(@NonNull JSONObject config,
                           @NonNull ExtraKeysConstants.ExtraKeyDisplayMap extraKeyDisplayMap,
                           @NonNull ExtraKeysConstants.ExtraKeyDisplayMap extraKeyAliasMap) throws JSONException {
@@ -76,6 +78,7 @@ public class ExtraKeyButton {
      * @param extraKeyAliasMap The {@link ExtraKeysConstants.ExtraKeyDisplayMap} that defines the
      *                           aliases for the actual key names.
      */
+    @SuppressLint("NewApi") // Java 8 streams are desugared to j$.util.stream by D8 (desugar_jdk_libs)
     public ExtraKeyButton(@NonNull JSONObject config, @Nullable ExtraKeyButton popup,
                           @NonNull ExtraKeysConstants.ExtraKeyDisplayMap extraKeyDisplayMap,
                           @NonNull ExtraKeysConstants.ExtraKeyDisplayMap extraKeyAliasMap) throws JSONException {

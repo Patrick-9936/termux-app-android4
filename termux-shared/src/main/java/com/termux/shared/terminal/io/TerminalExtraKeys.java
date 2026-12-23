@@ -63,9 +63,13 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
             mTerminalView.onKeyDown(keyCode, keyEvent);
         } else {
             // not a control char
-            key.codePoints().forEach(codePoint -> {
+            // Android 4.2.2 port: String.codePoints() is API 24+ and is NOT rewritten by
+            // desugar_jdk_libs 1.1.5; iterate code points manually.
+            for (int i = 0; i < key.length(); ) {
+                int codePoint = key.codePointAt(i);
                 mTerminalView.inputCodePoint(codePoint, ctrlDown, altDown);
-            });
+                i += Character.charCount(codePoint);
+            }
         }
     }
 
