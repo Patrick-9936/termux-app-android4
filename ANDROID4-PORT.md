@@ -11,6 +11,40 @@ Output: debug-signed APK (`assembleDebug`), minSdk 17, targetSdk 28, compileSdk 
 The upstream dev keystore (`app/dev_keystore.jks`, already public in termux-app) signs the debug APK
 with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
 
+## Latest runtime fixes (after `android4-v0.4`: no-NEON + API 17 prefix env)
+
+- **Green branch build (no release tag yet):** commit `66f9aa5982d3d9fb1ca741085a618b5672dfe7d0`,
+  run https://github.com/Patrick-9936/termux-app-android4/actions/runs/51453674983
+  - APK artifact: `termux-app_0.118.3-android4.2.2_armeabi-v7a-debug.apk`, 22,424,004 bytes,
+    sha256 `fe6a2131f7b8703d3dfe04bb2bd3e51db1d59d51ef2442379c4d295819cc9e6a`
+    (`~/port-app/out/` has APK + `BUILD-INFO.txt` + `API17-AUDIT.txt`).
+  - Blocking gates all PASS: API 17 audit (incl. `no-neon` for `libtermux.so` and
+    `libtermux-bootstrap.so`), NewApi lint, DEX/manifest/Java/framework checks.
+- **No-NEON native libs (commit `9f94783`, included in `android4-v0.4`):** SM-T110/emulator CPU has
+  VFPv3-D16 but no usable NEON; NDK r22b clang defaulted to `+neon` (while ELF attributes claimed
+  VFPv3-D16), and `fill_stat()` in `libtermux.so` emitted `vld1.32`/`vmovl`/`vst1.64` -> SIGILL.
+  `terminal-emulator/build.gradle` and `app/build.gradle` now pass
+  `-march=armv7-a -mthumb -mfpu=vfpv3-d16 -mfloat-abi=softfp -fno-vectorize -fno-slp-vectorize`
+  (`-mno-neon` is rejected by clang). `scripts/audit-apk-api17.py` disassembles `.text` with
+  Capstone (`ARM_GRP_NEON`; mapping symbols when present, otherwise ELF symbols + `.ARM.exidx` +
+  per-region ARM/Thumb inference for stripped libs; VFP scalar allowed) and blocks on any
+  NEON/Advanced SIMD instruction. Old v0.3 `libtermux.so` failed with the 6 `fill_stat` NEON
+  instructions at 0x167c/0x1684/0x1688/0x1694/0x1698/0x16e0; new libs decode 0 NEON
+  (libtermux.so: 20 regions, 929 instructions; libtermux-bootstrap.so: 6 regions, 49 instructions).
+- **Prefix env for API < 24 bionic (commit `66f9aa5`):** bionic before API 24 ignores `DT_RUNPATH`,
+  and the bootstrap second-stage script + `bin/login` have shebang `#!$PREFIX/bin/sh` (dash, which
+  NEEDs `libandroid-support.so`), so they failed to load on API 17 before the script could export
+  anything. `TermuxShellUtils.buildEnvironment()` now always adds
+  `LD_LIBRARY_PATH=$PREFIX/lib[:existing]` (prepended, deduplicated) and, for non-failsafe shells,
+  `LD_PRELOAD=$PREFIX/lib/libandroid-compat.so:$PREFIX/lib/libtermux-exec-ld-preload.so[:existing]`
+  (fallback `libtermux-exec.so`; each entry only if the file exists; compat first; existing entries
+  preserved without duplicates/double-prefixing; helpers `buildTermuxLdLibraryPath()` /
+  `buildTermuxLdPreload()`). This covers the TermuxInstaller second stage (via `TermuxTask`),
+  `TermuxService` login shells (`TermuxSession`), TermuxTask, and TermuxFileUtils/TermuxUtils
+  tasks because they all use `TermuxShellEnvironmentClient` -> `TermuxShellUtils.buildEnvironment`.
+  The only other exec path is `/system/bin/getprop` via ProcessBuilder in `AndroidUtils` (no Termux
+  prefix libs). Failsafe sessions use `/system/bin/sh` and intentionally skip `LD_PRELOAD`.
+
 ## API 17 hardening pass (app side, after `android4-v0.2`)
 
 - **Latest green branch build (no release tag yet):** commit `c38d52c220ee25f1e8d27cb43d8287f373377709`,
