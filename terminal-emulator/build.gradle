@@ -11,7 +11,12 @@ android {
 
         externalNativeBuild {
             ndkBuild {
-                cFlags "-std=c11", "-Wall", "-Wextra", "-Werror", "-Os", "-fno-stack-protector", "-Wl,--gc-sections", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0"
+                // Android 4.2.2 port: target CPU (SM-T110) has VFPv3-D16 only. NDK r22b clang defaults
+                // to +neon even though ELF attributes claim VFPv3-D16, which made fill_stat() emit
+                // vld1/vmovl/vst1 -> SIGILL. Force VFP-only scalar code (clang rejects -mno-neon).
+                cFlags("-std=c11", "-Wall", "-Wextra", "-Werror", "-Os", "-fno-stack-protector", "-Wl,--gc-sections", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
+                    "-march=armv7-a", "-mthumb", "-mfpu=vfpv3-d16", "-mfloat-abi=softfp",
+                    "-fno-vectorize", "-fno-slp-vectorize")
             }
         }
 

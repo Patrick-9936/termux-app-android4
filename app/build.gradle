@@ -57,7 +57,10 @@ android {
 
         externalNativeBuild {
             ndkBuild {
-                cFlags "-std=c11", "-Wall", "-Wextra", "-Werror", "-Os", "-fno-stack-protector", "-Wl,--gc-sections", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0"
+                // Android 4.2.2 port: VFPv3-D16 only, no NEON (see terminal-emulator/build.gradle).
+                cFlags("-std=c11", "-Wall", "-Wextra", "-Werror", "-Os", "-fno-stack-protector", "-Wl,--gc-sections", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
+                    "-march=armv7-a", "-mthumb", "-mfpu=vfpv3-d16", "-mfloat-abi=softfp",
+                    "-fno-vectorize", "-fno-slp-vectorize")
             }
         }
 

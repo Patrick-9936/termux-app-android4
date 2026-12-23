@@ -518,6 +518,237 @@ def elf_android_api(blob):
 
 
 # ---------------------------------------------------------------------------------------------
+# ARM/Thumb NEON (Advanced SIMD) audit of ELF .text (VFP scalar allowed)
+# ---------------------------------------------------------------------------------------------
+
+def _elf32_sections(blob):
+    if len(blob) < 52 or blob[:4] != b'\x7fELF' or blob[4] != 1 or blob[5] != 1:
+        return None
+    e_shoff, = struct.unpack('<I', blob[32:36])
+    e_shentsize, e_shnum, e_shstrndx = struct.unpack('<HHH', blob[46:52])
+    if not e_shoff or not e_shnum:
+        return None
+    secs = []
+    for i in range(e_shnum):
+        off = e_shoff + i * e_shentsize
+        rec = blob[off:off + 40]
+        if len(rec) < 40:
+            break
+        name, typ, flags, addr, offset, size, link, info, align, entsize = struct.unpack('<IIIIIIIIII', rec)
+        secs.append({'name': name, 'typ': typ, 'flags': flags, 'addr': addr, 'off': offset,
+                     'size': size, 'link': link, 'info': info, 'entsize': entsize, 'sname': ''})
+    if e_shstrndx < len(secs):
+        sh = secs[e_shstrndx]
+        for s in secs:
+            if s['name'] < sh['size']:
+                end = blob.find(b'\x00', sh['off'] + s['name'], sh['off'] + sh['size'])
+                if end == -1:
+                    end = sh['off'] + sh['size']
+                s['sname'] = blob[sh['off'] + s['name']:end].decode('ascii', 'replace')
+    return secs
+
+
+def _elf32_symbols(blob, secs):
+    out = []
+    for s in secs:
+        if s['typ'] not in (2, 11):  # SYMTAB, DYNSYM
+            continue
+        if s['link'] >= len(secs):
+            continue
+        strtab = secs[s['link']]
+        ent = s['entsize'] or 16
+        if ent < 16:
+            continue
+        for i in range(s['size'] // ent):
+            off = s['off'] + i * ent
+            if off + 16 > len(blob):
+                break
+            name_idx, value, size, info, _other, shndx = struct.unpack('<IIIBBH', blob[off:off + 16])
+            if name_idx >= strtab['size']:
+                nm = ''
+            else:
+                e = blob.find(b'\x00', strtab['off'] + name_idx, strtab['off'] + strtab['size'])
+                nm = blob[strtab['off'] + name_idx:e if e != -1 else strtab['off'] + strtab['size']].decode('ascii', 'replace')
+            # ARM ELF mapping symbols: $a (ARM), $t (Thumb), $d (data)
+            if nm.startswith('$') and len(nm) >= 2 and nm[1] in 'atd':
+                out.append({'name': nm, 'value': value, 'size': size, 'kind': 'map',
+                            'mode': {'a': 'arm', 't': 'thumb', 'd': 'data'}[nm[1]], 'shndx': shndx})
+            elif (info & 0xf) == 2 and size:  # STT_FUNC
+                out.append({'name': nm, 'value': value, 'size': size, 'kind': 'func',
+                            'mode': 'thumb' if (value & 1) else 'arm', 'shndx': shndx})
+    return out
+
+
+def audit_elf_neon(blob, libname, rep):
+    """Disassemble ELF32 ARM .text respecting ARM/Thumb mapping symbols (or function symbols +
+    .ARM.exidx + per-region mode inference for stripped binaries) and fail on any NEON/Advanced
+    SIMD instruction. VFP scalar instructions (vldr/vstr/vpush/vpop/vmov s/d, vadd.f32 sN,
+    vadd.f64 dN, vmla.f32 sN, ...) are allowed."""
+    try:
+        import capstone
+        import capstone.arm_const as arm_const
+    except Exception as e:
+        rep.fail('no-neon', '%s: python capstone is required for the NEON disassembly audit (pip install capstone): %s' % (libname, e))
+        return
+    secs = _elf32_sections(blob)
+    if not secs:
+        rep.fail('no-neon', '%s: cannot parse ELF32 sections' % libname)
+        return
+    text = next((s for s in secs if s['sname'] == '.text'), None)
+    if not text:
+        rep.fail('no-neon', '%s: no .text section' % libname)
+        return
+    t_addr, t_off, t_size = text['addr'], text['off'], text['size']
+    t_end = t_addr + t_size
+    if t_off + t_size > len(blob) or t_size == 0:
+        rep.fail('no-neon', '%s: invalid .text section bounds' % libname)
+        return
+    syms = _elf32_symbols(blob, secs)
+    maps = sorted([s for s in syms if s['kind'] == 'map' and t_addr <= (s['value'] & ~1) < t_end],
+                  key=lambda s: s['value'] & ~1)
+    funcs = {}
+    for s in syms:
+        if s['kind'] == 'func':
+            a = s['value'] & ~1
+            if t_addr <= a < t_end:
+                funcs.setdefault(a, s)
+
+    starts = set([t_addr]) | set(funcs.keys())
+    for s in secs:
+        if s['sname'] == '.ARM.exidx' or s['typ'] == 0x70000001:
+            for i in range(0, s['size'] - 7, 8):
+                w1, _w2 = struct.unpack('<II', blob[s['off'] + i:s['off'] + i + 8])
+                off = w1 & 0x7fffffff
+                if w1 & 0x80000000:
+                    off -= 0x80000000
+                tgt = (s['addr'] + i + off) & ~1
+                if t_addr <= tgt < t_end:
+                    starts.add(tgt)
+
+    md_cache = {}
+    def disasm_region(start, end, mode):
+        md = md_cache.get(mode)
+        if md is None:
+            md = capstone.Cs(capstone.CS_ARCH_ARM,
+                             capstone.CS_MODE_THUMB if mode == 'thumb' else capstone.CS_MODE_ARM)
+            md.detail = True
+            md_cache[mode] = md
+        off = t_off + (start - t_addr)
+        insns = list(md.disasm(blob[off:off + (end - start)], start))
+        return insns, sum(i.size for i in insns)
+
+    if maps:
+        mb = sorted(set([t_addr, t_end] + [m['value'] & ~1 for m in maps if t_addr <= (m['value'] & ~1) < t_end]
+                        + [f for f in funcs if t_addr <= f < t_end]))
+        regions = []
+        for i in range(len(mb) - 1):
+            a, b = mb[i], mb[i + 1]
+            if b <= a:
+                continue
+            mode = None
+            for m in maps:
+                if (m['value'] & ~1) <= a:
+                    mode = m['mode']
+                else:
+                    break
+            if mode is None:
+                mode = 'thumb' if (a in funcs and funcs[a]['mode'] == 'thumb') else 'arm'
+            regions.append([a, b, mode, 'mapping-symbol'])
+    else:
+        sb = sorted(starts) + [t_end]
+        regions = []
+        for i in range(len(sb) - 1):
+            a, b = sb[i], sb[i + 1]
+            if b <= a:
+                continue
+            if a in funcs:
+                regions.append([a, b, funcs[a]['mode'], 'symbol'])
+                continue
+            ln = b - a
+            _it, cov_t = disasm_region(a, b, 'thumb')
+            _ia, cov_a = disasm_region(a, b, 'arm')
+            mode = None
+            if cov_t == ln and cov_a * 2 < ln:
+                mode = 'thumb'
+            elif cov_a == ln and cov_t * 2 < ln:
+                mode = 'arm'
+            elif cov_t >= 8 and cov_t >= 3 * max(cov_a, 1) and cov_t - cov_a >= 8:
+                mode = 'thumb'
+            elif cov_a >= 8 and cov_a >= 3 * max(cov_t, 1) and cov_a - cov_t >= 8:
+                mode = 'arm'
+            regions.append([a, b, mode, 'inferred' if mode else 'ambiguous'])
+        # Resolve ambiguous regions by inheriting the mode of an adjacent resolved region.
+        changed = True
+        while changed:
+            changed = False
+            for i, r in enumerate(regions):
+                if r[2] is not None:
+                    continue
+                if i > 0 and regions[i - 1][1] == r[0] and regions[i - 1][2]:
+                    r[2] = regions[i - 1][2]
+                    r[3] = 'neighbor'
+                    changed = True
+                elif i + 1 < len(regions) and regions[i + 1][0] == r[1] and regions[i + 1][2]:
+                    r[2] = regions[i + 1][2]
+                    r[3] = 'neighbor'
+                    changed = True
+        for r in regions:
+            if r[2] is None:
+                a, b = r[0], r[1]
+                _it, cov_t = disasm_region(a, b, 'thumb')
+                _ia, cov_a = disasm_region(a, b, 'arm')
+                # Tie -> ARM: misdecoding ARM bx lr as Thumb yields a phantom vrhadd.u16.
+                r[2] = 'thumb' if cov_t > cov_a else 'arm'
+                r[3] = 'default'
+
+    hits = []
+    total_insns = 0
+    n_thumb = n_arm = n_data = 0
+    for (a, b, mode, how) in regions:
+        if mode == 'data':
+            n_data += 1
+            continue
+        if mode == 'arm':
+            n_arm += 1
+        else:
+            n_thumb += 1
+        insns, _cov = disasm_region(a, b, mode)
+        total_insns += len(insns)
+        for ins in insns:
+            is_neon = False
+            try:
+                if arm_const.ARM_GRP_NEON in ins.groups:
+                    is_neon = True
+            except Exception:
+                pass
+            if not is_neon:
+                # Fallback mnemonic classification (only used if capstone group info is absent).
+                parts = ins.mnemonic.split('.')
+                base = parts[0]
+                dt = parts[1] if len(parts) > 1 else ''
+                if base in ('vld1', 'vld2', 'vld3', 'vld4', 'vst1', 'vst2', 'vst3', 'vst4',
+                            'vmovl', 'vmovn', 'vmull', 'vmlal', 'vmlsl', 'vpadd', 'vpmax', 'vpmin',
+                            'vdup', 'vext', 'vrev16', 'vrev32', 'vrev64', 'vzip', 'vuzp', 'vtrn',
+                            'vqadd', 'vqsub', 'vqmovn', 'vqmovun', 'vqdmulh', 'vqrdmulh', 'vaba',
+                            'vabd', 'vabal', 'vabdl', 'vpaddl', 'vpadal', 'vshl', 'vshr', 'vshll'):
+                    is_neon = True
+                elif dt and dt[0] in 'isu' and dt[1:].isdigit():
+                    is_neon = True
+            if is_neon:
+                hits.append((a, b, mode, how, ins.address, ins.mnemonic, ins.op_str))
+
+    if hits:
+        rep.fail('no-neon', '%s: %d NEON/Advanced SIMD instruction(s) in .text (build with -mfpu=vfpv3-d16); first at %s: %s %s' % (
+            libname, len(hits), hex(hits[0][4]), hits[0][5], hits[0][6]))
+        for h in hits[:16]:
+            rep.out('    NEON %s (%s region %s-%s mode=%s): %s %s' % (
+                hex(h[4]), h[3], hex(h[0]), hex(h[1]), h[2], h[5], h[6]))
+    else:
+        rep.ok('no-neon', '%s: 0 NEON/Advanced SIMD instructions in .text (%d regions: %d Thumb, %d ARM, %d data; %d instructions decoded; VFP scalar allowed)' % (
+            libname, len(regions), n_thumb, n_arm, n_data, total_insns))
+
+
+# ---------------------------------------------------------------------------------------------
 # Allowlists (only guarded / unreachable / desugar-bridge references; see reasons)
 # ---------------------------------------------------------------------------------------------
 
@@ -659,11 +890,13 @@ def main():
 
     for libname in ('lib/armeabi-v7a/libtermux.so', 'lib/armeabi-v7a/libtermux-bootstrap.so'):
         if libname in names:
-            ei = elf_android_api(z.read(libname))
+            libblob = z.read(libname)
+            ei = elf_android_api(libblob)
             if ei.get('ok') and ei.get('api') == 17 and ei.get('machine') == 40 and ei.get('elf32'):
                 rep.ok('elf', '%s: ELF32 ARM, .note.android.ident API level 17' % libname)
             else:
                 rep.fail('elf', '%s: expected ELF32 ARM API level 17 note, got %s' % (libname, ei))
+            audit_elf_neon(libblob, libname, rep)
         elif libname.endswith('libtermux.so'):
             rep.fail('elf', 'missing %s' % libname)
 
