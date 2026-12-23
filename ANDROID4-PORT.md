@@ -11,6 +11,20 @@ Output: debug-signed APK (`assembleDebug`), minSdk 17, targetSdk 28, compileSdk 
 The upstream dev keystore (`app/dev_keystore.jks`, already public in termux-app) signs the debug APK
 with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
 
+## Current status (`android4-v0.1`)
+
+- Verified green CI run on branch `android4`: run
+  https://github.com/Patrick-9936/termux-app-android4/actions/runs/51364097359
+  (commit `0ffb59b4b0d8e9bd7efa4da27fe3448856c001b3`). Green runs before it: `844fe4f`
+  (run 51361769946, compile fix) after the broken `bca4423` (run 51357968749).
+- Release `android4-v0.1` is produced by the tag-triggered workflow (tag pushed from the final
+  android4 commit; the workflow uploads the APK + `BUILD-INFO.txt` to the GitHub Release).
+- Lint is now **blocking** on `NewApi` findings (any severity) and on any lint `Error` across
+  `:app`, `:termux-shared`, `:terminal-view`, `:terminal-emulator`. Current reports: 0 errors,
+  0 `NewApi` findings; only `InlinedApi` warnings for compile-time constants that javac inlines
+  (`NotificationManager.IMPORTANCE_HIGH`, `Intent.FLAG_ACTIVITY_NEW_DOCUMENT`,
+  `DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD`) and manifest attributes ignored on API 17.
+
 ## Summary of changes
 
 ### Build configuration
@@ -31,7 +45,11 @@ with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
 - `terminal-view/build.gradle`: adds `androidx.core:core:1.6.0` (for `ContextCompat.getDrawable`).
 - `termux-shared/build.gradle`: removes `androidx.window:window:1.0.0-alpha09` (ViewUtils now uses
   `Display.getSize/getRealSize`), adds `org.jetbrains:annotations:23.0.0` explicitly (it was only
-  present transitively through `androidx.window` -> kotlin-stdlib).
+  present transitively through `androidx.window` -> kotlin-stdlib), and adds
+  `androidx.gridlayout:gridlayout:1.0.0` as `api` (weighted `GridLayout.spec(col, FILL, weight)`
+  needs API 21 in framework `GridLayout`; `ExtraKeysView` now extends
+  `androidx.gridlayout.widget.GridLayout`, so the superclass must be on the `:app` compile classpath).
+- `app/build.gradle`: adds `implementation "androidx.gridlayout:gridlayout:1.0.0"` explicitly.
 
 ### Multidex
 - `TermuxApplication.attachBaseContext()` calls `MultiDex.install(this)` after `super`.
@@ -90,7 +108,26 @@ with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
     0 on API 17 (non-translucent window).
   - `TermuxTerminalSessionClient`: `SoundPool.Builder`/`AudioAttributes` (21) moved into
     `Api21SoundPoolHelper`; pre-21 uses `new SoundPool(1, STREAM_NOTIFICATION, 0)`.
-  - `TextSelectionHandleView`: `Context.getDrawable` (21) -> `ContextCompat.getDrawable`.
+  - `TextSelectionHandleView`: `Context.getDrawable` (21) -> `ContextCompat.getDrawable`;
+    `PopupWindow.setWindowLayoutType/setEnterTransition/setExitTransition` (23) guarded (API 17
+    uses the default popup window type and no transitions).
+  - `TerminalView`: `InputEvent.isFromSource` (18) replaced with `isFromSourceCompat` (source-bit
+    check on API 17) at all 4 call sites; `ActionMode.hide(int)` (23, floating toolbar) guarded
+    (no floating toolbar exists before API 23, so those calls are no-ops on API 17).
+  - `TerminalRenderer`: `Canvas.drawTextRun` (23) guarded; API 17 uses
+    `Canvas.drawText(char[], int, int, float, float, Paint)` (runs are LTR-only).
+  - `GestureAndScaleRecognizer`: `ScaleGestureDetector.setQuickScaleEnabled` (19) guarded (quick
+    scale does not exist before API 19 anyway).
+  - `TextSelectionCursorController`: API 23 floating ActionMode (`ActionMode.Callback2`,
+    `startActionMode(callback, TYPE_FLOATING)`) isolated in `Api23ActionModeHelper`
+    (`@RequiresApi(23)`, only loaded on API >= 23); API 17-22 falls back to the classic
+    `startActionMode(ActionMode.Callback)` contextual action bar. `computeSelectionContentRect()`
+    moved to a package-private method used by the helper.
+  - `termux-shared`: `String.codePoints()` (24) replaced with a manual `codePointAt` loop in
+    `TerminalExtraKeys`; `Build.SUPPORTED_ABIS`/`SUPPORTED_32_BIT_ABIS`/`SUPPORTED_64_BIT_ABIS`
+    (21) guarded in `AndroidUtils` with `CPU_ABI`/`CPU_ABI2` fallback;
+    `FileUtilsApi26`/`NotificationChannelHelper` annotated `@RequiresApi(O)`;
+    stream/lambda uses annotated `@SuppressLint("NewApi")` (desugared to `j$.*` by D8).
 
 ### Resources / manifest
 - `app/src/main/res/values/styles.xml`: `Theme.Termux` / `Theme.Termux.Black` /
@@ -120,8 +157,9 @@ with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
 - Uploads APK + `BUILD-INFO.txt` as artifact `termux-app-android4-debug-apk`.
 - On tags `android4-v*` creates a GitHub Release (softprops/action-gh-release) with the APK and
   `BUILD-INFO.txt`.
-- Non-blocking lint step runs `lintDebug` for app + library modules and prints
-  `NewApi`/`InlinedApi`/`UnusedAttribute` findings; reports uploaded as `lint-reports`.
+- Blocking lint step runs `lintDebug` for app + library modules and fails the build on any
+  `NewApi` finding or lint `Error`; it also prints `NewApi`/`InlinedApi`/`UnusedAttribute` findings.
+  Reports uploaded as `lint-reports`.
 
 ## Statically verified in the built APK
 - `aapt2 dump badging`: `package com.termux versionCode 1002 versionName 0.118.3`,
@@ -168,9 +206,12 @@ with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
   dirs on API 17). Symlink creation via `OsCompat.symlink` on `/sdcard` may fail if the ROM mounts
   it `noexec`/FAT-like; behaviour must be checked on the tablet.
 - **WebView help activity** uses `settings.setAppCacheEnabled(false)` (still present on API 17).
-- **Lint**: library-module lint (`NewApi` in termux-shared / terminal-view / terminal-emulator) is
-  run non-blocking in CI and findings should be reviewed in the `lint-reports` artifact; fixes
-  applied so far cover every `NewApi` error reported by `:app:lintDebug`.
+- **Lint**: `NewApi` is now clean (0 findings, 0 lint errors) across `:app`, `:termux-shared`,
+  `:terminal-view` and `:terminal-emulator`, and is enforced as a blocking CI gate. Only
+  `InlinedApi` warnings remain for compile-time constants that are safely inlined by javac.
+- **Text selection on API 17-22**: uses the classic `startActionMode(ActionMode.Callback)` action
+  bar (API 23 floating `Callback2` path is isolated and unused on API 17) and PopupWindow handles
+  without `setWindowLayoutType`; logic is guarded but only testable on device.
 - **Release build (minify/proguard)** is not produced; only debug APK is built. v1+v2 signature
   verified on the debug APK.
 - `TermuxDocumentsProvider` SAF support is intentionally unavailable on API 17 (no DocumentsUI).

@@ -18,9 +18,12 @@
 
 ## Current placeholder
 
-The first green build embeds the **stock upstream bootstrap** `2025.03.28-r1+apt-android-7`
-(API 24 / Android 7 binaries, ~26.5 MB blob). It is a placeholder only: those binaries will not
-run on Android 4.2.2. The bootstrap path is kept fully replaceable as described below.
+The first green build and release `android4-v0.1` embed the **stock upstream bootstrap**
+`2025.03.28-r1+apt-android-7` (API 24 / Android 7 binaries, ~26.5 MB blob). It is a placeholder
+only: those binaries will not run on Android 4.2.2. The bootstrap replacement mechanism below is
+kept fully functional so the custom API-17 bootstrap can be dropped in without code changes (set
+the repository Variables and re-run the workflow, or push a new `android4-v*` tag for a new
+release).
 
 ## Where to replace it
 

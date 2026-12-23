@@ -120,23 +120,28 @@ jobs:
           } > dist/BUILD-INFO.txt
           cat dist/BUILD-INFO.txt
 
-      - name: Lint (NewApi scan, non-blocking)
-        continue-on-error: true
+      - name: Lint (NewApi scan, blocking on NewApi/Error findings)
         run: |
-          ./gradlew --no-daemon --continue :app:lintDebug :termux-shared:lintDebug :terminal-view:lintDebug :terminal-emulator:lintDebug || true
+          ./gradlew --no-daemon --continue :app:lintDebug :termux-shared:lintDebug :terminal-view:lintDebug :terminal-emulator:lintDebug
           echo "=== NewApi / InlinedApi / UnusedAttribute findings ==="
+          BAD=0
           for x in $(find . -path '*/build/reports/lint-results-debug.xml'); do
             echo "--- $x"
-            python3 - "$x" <<'PYEOF'
+            python3 - "$x" <<'PYEOF' || BAD=1
           import sys, xml.etree.ElementTree as ET
+          bad = 0
           t = ET.parse(sys.argv[1])
           for issue in t.getroot().findall('issue'):
               iid = issue.get('id')
               if iid in ('NewApi', 'InlinedApi', 'Override', 'ObsoleteSdkInt', 'UnusedAttribute'):
                   loc = issue.find('location')
                   print(iid, issue.get('severity'), (loc.get('file') if loc is not None else ''), (loc.get('line') if loc is not None else ''), '-', issue.get('message'))
+              if issue.get('severity') == 'Error' or iid == 'NewApi':
+                  bad += 1
+          sys.exit(1 if bad else 0)
           PYEOF
           done
+          test "$BAD" = 0
 
       - name: Upload lint reports
         if: always()
