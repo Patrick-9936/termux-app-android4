@@ -11,6 +11,87 @@ Output: debug-signed APK (`assembleDebug`), minSdk 17, targetSdk 28, compileSdk 
 The upstream dev keystore (`app/dev_keystore.jks`, already public in termux-app) signs the debug APK
 with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
 
+## API 17 hardening pass (app side, after `android4-v0.2`)
+
+- **Latest green branch build (no release tag yet):** commit `c38d52c220ee25f1e8d27cb43d8287f373377709`,
+  run https://github.com/Patrick-9936/termux-app-android4/actions/runs/51405659039
+  - APK artifact: `termux-app_0.118.3-android4.2.2_armeabi-v7a-debug.apk`, 18,608,811 bytes,
+    sha256 `6d62e77127f709732d10f842d0e613dd154eedb7658d7882e8a2324c5b32558c`
+    (`~/port-app/out/` also has `BUILD-INFO.txt` + `API17-AUDIT.txt`).
+  - Built with the `bootstrap-api17-v0.2-compat` bootstrap (13,155,432 B `.so`); v0.3 integration
+    is done separately by main.
+- **Deterministic API 17 audit (blocking in CI):** `scripts/audit-apk-api17.py`
+  (`--apk ... --api17-jar "$ANDROID_HOME/platforms/android-17/android.jar" --report dist/API17-AUDIT.txt`).
+  CI installs `platforms;android-17` (fallback: Sable `android-platforms` mirror if sdkmanager
+  drops the old platform) and uploads `API17-AUDIT.txt` with the APK artifact. It parses the APK,
+  binary AndroidManifest, all `classes*.dex` and ELF notes without external Python packages and
+  fails the build on:
+  - missing v1 JAR signature entries, non-armeabi-v7a libs, missing `libtermux.so`, ELF API note != 17;
+  - manifest `minSdkVersion != 17`, `targetSdkVersion != 28`, application class != `TermuxApplication`,
+    missing `android:largeHeap="true"`, `TermuxDocumentsProvider` declared, missing
+    `WRITE_EXTERNAL_STORAGE`;
+  - any `classes*.dex` not valid DEX 035, any call_site/method_handle (invoke-custom),
+    any opcode >= 0xfa (invoke-polymorphic/custom/const-method-*), any concrete interface method;
+  - main dex missing `TermuxApplication` / `MultiDex` / `MultiDexExtractor` or no
+    `MultiDex.install()` call in `attachBaseContext()`;
+  - Java library API > 17 references (against API 17 `android.jar` + dex hierarchy resolution),
+    except categorized/allowlisted desugar `j$` runtime wrappers, SDK >= 26-gated `FileUtilsApi26` /
+    Guava `MoreFiles` `java.nio.*` code, and non-Termux library code that is either guarded or dead;
+  - framework API > 17 references from Termux code not in an explicit allowlist, `sdk_guard`
+    entries whose containing method lacks an `SDK_INT` load + branch in bytecode, stale allowlist
+    entries, or unallowlisted third-party framework refs in `classes.dex`.
+- **Audit before (v0.2 APK, commit `3a69a71`, sha256 `1057a810...`)**: 3 failures —
+  `largeHeap` missing; `TerminalView.onTouchEvent` called `MotionEvent.isButtonPressed()` (API 21)
+  unguarded (was hidden from lint by `@TargetApi(23)`); matching stale allowlist entry.
+  Java scan: 575 sites (433 desugar `j$` runtime, 103 `java.nio.*` in API 26-gated
+  `FileUtilsApi26`/Guava `MoreFiles`, 5 library SDK-guarded, 2 library API-gated, 32
+  HiddenApiBypass/Guava dead code/DocumentFile/MbmsHelper), 0 unexpected. Framework scan:
+  68 Termux sites, 2005 third-party sites / 1411 unique symbols, 1 unguarded Termux site.
+- **Audit after (`c38d52c` APK)**: 0 blocking failures; `RESULT: PASS`. 68/68 Termux framework
+  sites allowlisted with verified `SDK_INT` guards (or isolated/unreachable classes); 0 unexpected
+  Java refs; 0 stale allowlist entries; main-dex third-party refs only `CoreComponentFactory`
+  (API 28 `android:appComponentFactory` attr, ignored on API 17).
+- **Runtime fixes in this pass:**
+  - `terminal-view/.../TerminalView.java`: added `isButtonPressedCompat()` —
+    `MotionEvent.isButtonPressed()` is API 21, not API 18; API 17-20 fall back to
+    `MotionEvent.getButtonState() & button` (API 14) for mouse secondary/tertiary buttons.
+  - `app/src/main/AndroidManifest.xml`: `android:largeHeap="true"` (13 MB bootstrap zip `byte[]`
+    in `loadZipBytes()` + extraction on a 1 GB RAM Dalvik device).
+  - `termux-shared/.../NotificationUtils.java`: only set `Notification.BigTextStyle` when
+    `notificationBigText != null` (avoids `RemoteViews.setTextViewText(id, null)` on API 17).
+  - `TermuxInstaller.java`: normalize `./`-prefixed zip entry names (SYMLINKS.txt detection,
+    executable chmod and extraction), treat trailing `/` as directory, reject absolute/`..`
+    entries. Relevant for swapping in the custom API-17 bootstrap.
+  - `termux-bootstrap.c`: return NULL instead of passing a NULL `jbyteArray` to
+    `SetByteArrayRegion` on allocation failure.
+- **Other static checks done in this pass (documented, no code change needed):**
+  - `libtermux.so` undefined symbols all exist in AOSP bionic `android-4.2.2_r1` (including
+    `ptsname_r`, `clearenv`, `unlockpt`, `dirfd`, `__errno`, `__sF`, `__cxa_atexit`,
+    `__cxa_finalize`); `libtermux-bootstrap.so` only `__cxa_atexit`/`__cxa_finalize`.
+  - `Theme.Termux`, `Theme.Termux.Black`, `TermuxAlertDialogStyle`, AppCompat base themes and all
+    other base-config style resources: 0 framework attr items missing from API 17 and 0 framework
+    parents missing from API 17 (checked against `R$attr`/`R$style` constants from android-17.jar;
+    AAPT2 version-qualifies v19/v21 items). Vector app icons have PNG fallbacks at all densities
+    in `drawable-*-v4`; adaptive icons only in `mipmap-anydpi-v26` with PNG `-v4` fallbacks; no
+    `res/font`/`@font`; `android:fontFamily="monospace"` is API 16.
+  - `OsCompat` JNI `stat` array mapping matches `FileAttributes.loadFromStatArray`
+    (`compat.c` `#if __ANDROID_API__ < 21` legacy struct stat fields); `FileDescriptor.getInt$()`
+    reflection has private-field fallback; `getSerialNumberForUser`/`Process.myUserHandle()` are
+    API 17; `Build.SUPPORTED_*ABIS`, `isProfileOwnerApp`, `Activity.requestPermissions`,
+    `Settings.canDrawOverlays`, `isIgnoringBatteryOptimizations`, `NotificationChannel`,
+    `VibrationEffect`, `SoundPool.Builder`, `WindowInsets` helpers, `ActionMode.hide`,
+    `ActionMode.Callback2`, `PopupWindow` transitions, `InputEvent.isFromSource`,
+    `Canvas.drawTextRun`, `ScaleGestureDetector.setQuickScaleEnabled`, `setColor`, and the hidden
+    `RunCommandService.startForegroundService` / `ReportActivity.finishAndRemoveTask` inherited
+    calls are all behind verified `SDK_INT` guards or in API-gated helper classes / unreachable
+    `TermuxDocumentsProvider`.
+  - Remaining `java.*` API > 17 refs are only: desugar wrappers (`j$/$r8$wrapper*`,
+    `j$/time/TimeConversions`, `j$/util/OptionalConversions` — bridges to API 24+ platform types,
+    never executed on API 17), `java.nio.file`/`SeekableByteChannel` in API 26-gated
+    `FileUtilsApi26` + Guava `MoreFiles`, `HiddenApiBypass` (called only from
+    `ReflectionUtils` behind `SDK_INT >= P`), and unused Guava 24.1-jre code (`CharSource`,
+    `ByteSource`, `FuturesGetChecked`, `ServiceManager` have no callers outside Guava).
+
 ## Current status (`android4-v0.1`)
 
 - **Release:** https://github.com/Patrick-9936/termux-app-android4/releases/tag/android4-v0.1
@@ -197,7 +278,17 @@ with v1 (JAR) + v2 signatures; Android 4.2.2 requires v1.
   (API 17-safe items) + v19/v21 configs.
 
 ## Known runtime risks / untested on the real tablet
-- **Bootstrap placeholder is API 24**: first green APK embeds the stock upstream API-24
+- **After the API 17 hardening pass (`c38d52c`), remaining risks are device-only:** Dalvik
+  class-verification behaviour for AndroidX method overrides whose signatures mention API 24+
+  Java types (`ArraySet.forEach/stream/removeIf/...`, `SafeIterableMap`, etc. — bodies contain
+  D8 `$r8$wrapper` bridges but are only called by platform API 24+ code) and `TerminalView`
+  autofill overrides (`@RequiresApi(26)`, never called on API 17); classic API 17-22 text selection
+  (ActionMode.Callback + PopupWindow handles); `/sdcard`->`~/storage` symlink creation with the
+  ROM's mount flags; first-boot bootstrap extraction on a 1 GB RAM device (largeHeap added);
+  `bootstrap-api17-v0.2-compat` DT_RUNPATH/libandroid-compat issues being fixed in bootstrap v0.3
+  (see `BOOTSTRAP.md`); Guava 24.1-jre dead JRE-only code (no callers outside Guava).
+- **Bootstrap placeholder is API 24 (historical v0.1 note; v0.2+ embeds the custom API-17 bootstrap,
+  see `BOOTSTRAP.md`)**: first green APK embeds the stock upstream API-24
   bootstrap (`2025.03.28-r1+apt-android-7`). Its binaries/linker will not run on Android 4.2.2.
   The app's own extraction/symlink/chmod code paths are rewritten to work on API 17 (`OsCompat`),
   but a real run needs the custom API-17 bootstrap dropped in per `BOOTSTRAP.md`. Not yet verified.
