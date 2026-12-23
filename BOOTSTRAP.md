@@ -20,23 +20,26 @@
 
 Release `android4-v0.1` embedded the **stock upstream API-24 bootstrap** as a placeholder.
 Starting with `android4-v0.2` the workflow embeds the custom API-17 bootstrap
-`bootstrap-arm-api17-v0.4-compat.zip` from release `bootstrap-api17-v0.4-compat` in
+`bootstrap-arm-api17-v0.5-compat.zip` from release `bootstrap-api17-v0.5-compat` in
 `Patrick-9936/termux-packages-android4` via the repository Variables:
 
 ```
-TERMUX_BOOTSTRAP_ARM_URL    = https://github.com/Patrick-9936/termux-packages-android4/releases/download/bootstrap-api17-v0.4-compat/bootstrap-arm-api17-v0.4-compat.zip
-TERMUX_BOOTSTRAP_ARM_SHA256 = d3c30471334e559743070027e04b5f15ee4136fe1ca4a63f4d920f8fcbc031f2
+TERMUX_BOOTSTRAP_ARM_URL    = https://github.com/Patrick-9936/termux-packages-android4/releases/download/bootstrap-api17-v0.5-compat/bootstrap-arm-api17-v0.5-compat.zip
+TERMUX_BOOTSTRAP_ARM_SHA256 = 6054c550417e4cb90842c82b4e1f801a183dfd4c80ba3d7179190aafa8f3ebf8
 ```
 
-It contains 41 API-17-built packages (apt, dpkg, pkg, bash, dash, coreutils, curl, openssl with
-no-asm, libc++, termux-exec, termux-tools, busybox, nano, unzip, patch, ...), 0 NEON across 446
-ELFs, every ELF carrying `RUNPATH=/data/data/com.termux/files/usr/lib`,
-`LD_LIBRARY_PATH` exported in `bin/login`, the bootstrap second-stage postinst script, the
-`libandroid-compat.so` shim (compat-v0.4 with RUNPATH added for the audit, sha256
-`e0c968896d560ea40472256de8273f37f571d4bdf7e41227ee1d457a2447a3e9`) in `lib/`, and a patched
-`bin/login` that preloads `libandroid-compat.so` first, then `libtermux-exec-ld-preload.so`. APT
-points at `https://patrick-9936.github.io/termux-packages-android4/apt stable main`. The
-replacement mechanism below remains fully functional for future bootstrap drops.
+It contains 41 API-17-built packages (apt, dpkg, pkg, bash, dash, coreutils 8.31-6 with the
+strtold/strtod recursion fix, curl, openssl with no-asm, libc++, termux-exec, termux-tools,
+busybox, nano, unzip, patch, ...), 0 NEON across 446 ELFs, every ELF carrying
+`RUNPATH=/data/data/com.termux/files/usr/lib`, `LD_LIBRARY_PATH` exported in `bin/login`, the
+bootstrap second-stage postinst script, the `libandroid-compat.so` shim (compat-v0.4 with RUNPATH
+added for the audit, sha256 `e0c968896d560ea40472256de8273f37f571d4bdf7e41227ee1d457a2447a3e9`)
+in `lib/`, and a patched `bin/login` that preloads `libandroid-compat.so` first, then
+`libtermux-exec-ld-preload.so`. APT points at
+`https://patrick-9936.github.io/termux-packages-android4/apt stable main`. The app-side
+`TermuxShellUtils.buildEnvironment()` exports `LD_LIBRARY_PATH=$PREFIX/lib` and the ordered
+`LD_PRELOAD` for all prefix shell launches, which API 17 bionic needs because it ignores
+`DT_RUNPATH`. The replacement mechanism below remains fully functional for future bootstrap drops.
 
 ## Where to replace it
 
