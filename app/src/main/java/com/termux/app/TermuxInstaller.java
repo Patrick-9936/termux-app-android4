@@ -156,7 +156,16 @@ final class TermuxInstaller {
                     try (ZipInputStream zipInput = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
                         ZipEntry zipEntry;
                         while ((zipEntry = zipInput.getNextEntry()) != null) {
-                            if (zipEntry.getName().equals("SYMLINKS.txt")) {
+                            // Android 4.2.2 port: normalize "./" prefixed entry names so SYMLINKS.txt
+                            // detection, executable chmod checks and extraction use canonical paths,
+                            // and reject path traversal entries.
+                            String zipEntryName = zipEntry.getName();
+                            while (zipEntryName.startsWith("./"))
+                                zipEntryName = zipEntryName.substring(2);
+                            if (zipEntryName.startsWith("/") || zipEntryName.equals("..") || zipEntryName.contains("../"))
+                                throw new RuntimeException("Malformed symlink/zip entry: " + zipEntry.getName());
+
+                            if (zipEntryName.equals("SYMLINKS.txt")) {
                                 BufferedReader symlinksReader = new BufferedReader(new InputStreamReader(zipInput));
                                 String line;
                                 while ((line = symlinksReader.readLine()) != null) {
@@ -174,9 +183,8 @@ final class TermuxInstaller {
                                     }
                                 }
                             } else {
-                                String zipEntryName = zipEntry.getName();
                                 File targetFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, zipEntryName);
-                                boolean isDirectory = zipEntry.isDirectory();
+                                boolean isDirectory = zipEntry.isDirectory() || zipEntryName.endsWith("/");
 
                                 error = ensureDirectoryExists(isDirectory ? targetFile : targetFile.getParentFile());
                                 if (error != null) {

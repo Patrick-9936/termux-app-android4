@@ -596,10 +596,10 @@ public final class TerminalView extends View {
             mGestureRecognizer.onTouchEvent(event);
             return true;
         } else if (isFromSourceCompat(event, InputDevice.SOURCE_MOUSE)) {
-            if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
+            if (isButtonPressedCompat(event, MotionEvent.BUTTON_SECONDARY)) {
                 if (action == MotionEvent.ACTION_DOWN) showContextMenu();
                 return true;
-            } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
+            } else if (isButtonPressedCompat(event, MotionEvent.BUTTON_TERTIARY)) {
                 ClipboardManager clipboardManager = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
                 ClipData clipData = clipboardManager.getPrimaryClip();
                 if (clipData != null) {
@@ -1443,6 +1443,18 @@ public final class TerminalView extends View {
             return event.isFromSource(source);
         }
         return (event.getSource() & source) == source;
+    }
+
+    /**
+     * Android 4.2.2 port: MotionEvent.isButtonPressed() was added in API 21 (it is missing from the
+     * API 17/18/19 framework). On API 17-20 use MotionEvent.getButtonState() (API 14), which holds
+     * the same pressed-button bit mask.
+     */
+    private static boolean isButtonPressedCompat(MotionEvent event, int button) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            return event.isButtonPressed(button);
+        }
+        return (event.getButtonState() & button) != 0;
     }
 
     /**

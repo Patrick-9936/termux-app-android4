@@ -68,7 +68,11 @@ public class NotificationUtils {
         Notification.Builder builder = new Notification.Builder(context);
         builder.setContentTitle(title);
         builder.setContentText(notificationText);
-        builder.setStyle(new Notification.BigTextStyle().bigText(notificationBigText));
+        // Android 4.2.2 port: only attach BigTextStyle when there is a big text; upstream always set
+        // it with a possibly-null CharSequence, which on API 17 builds a RemoteViews
+        // setTextViewText(id, null) for the big-text layout.
+        if (notificationBigText != null)
+            builder.setStyle(new Notification.BigTextStyle().bigText(notificationBigText));
         builder.setContentIntent(contentIntent);
         builder.setDeleteIntent(deleteIntent);
 

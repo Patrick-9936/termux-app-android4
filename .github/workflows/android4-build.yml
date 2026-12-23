@@ -44,6 +44,14 @@ jobs:
           echo "sdkmanager=$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --install "platforms;android-30" "build-tools;30.0.3" "ndk;22.1.7171670" "platform-tools" 2>&1 | tail -n 20
+          # API 17 platform jar for scripts/audit-apk-api17.py. Old platform packages can disappear
+          # from sdkmanager, so fall back to the public android-platforms mirror if needed.
+          mkdir -p "$ANDROID_HOME/platforms/android-17"
+          if ! "$SDKMANAGER" --install "platforms;android-17" >/dev/null 2>&1 || [ ! -f "$ANDROID_HOME/platforms/android-17/android.jar" ]; then
+            curl -fsSL --max-time 120 -o "$ANDROID_HOME/platforms/android-17/android.jar" \
+              https://raw.githubusercontent.com/Sable/android-platforms/master/android-17/android.jar
+          fi
+          ls -l "$ANDROID_HOME/platforms/android-17/android.jar"
           ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk"
 
       - name: Cache Gradle
@@ -120,6 +128,14 @@ jobs:
           } > dist/BUILD-INFO.txt
           cat dist/BUILD-INFO.txt
 
+      - name: API 17 APK audit (blocking)
+        run: |
+          python3 scripts/audit-apk-api17.py \
+            --apk dist/termux-app_0.118.3-android4.2.2_armeabi-v7a-debug.apk \
+            --api17-jar "$ANDROID_HOME/platforms/android-17/android.jar" \
+            --report dist/API17-AUDIT.txt
+          cat dist/API17-AUDIT.txt
+
       - name: Lint (NewApi scan, blocking on NewApi/Error findings)
         run: |
           ./gradlew --no-daemon --continue :app:lintDebug :termux-shared:lintDebug :terminal-view:lintDebug :terminal-emulator:lintDebug
@@ -159,6 +175,7 @@ jobs:
           path: |
             dist/*.apk
             dist/BUILD-INFO.txt
+            dist/API17-AUDIT.txt
           if-no-files-found: error
           retention-days: 90
 
