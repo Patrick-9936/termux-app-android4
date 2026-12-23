@@ -113,6 +113,33 @@ jobs:
           } > dist/BUILD-INFO.txt
           cat dist/BUILD-INFO.txt
 
+      - name: Lint (NewApi scan, non-blocking)
+        continue-on-error: true
+        run: |
+          ./gradlew --no-daemon lintDebug || true
+          echo "=== NewApi / InlinedApi / UnusedAttribute findings ==="
+          for x in $(find . -path '*/build/reports/lint-results-debug.xml'); do
+            echo "--- $x"
+            python3 - "$x" <<'PYEOF'
+          import sys, xml.etree.ElementTree as ET
+          t = ET.parse(sys.argv[1])
+          for issue in t.getroot().findall('issue'):
+              iid = issue.get('id')
+              if iid in ('NewApi', 'InlinedApi', 'Override', 'ObsoleteSdkInt', 'UnusedAttribute'):
+                  loc = issue.find('location')
+                  print(iid, issue.get('severity'), (loc.get('file') if loc is not None else ''), (loc.get('line') if loc is not None else ''), '-', issue.get('message'))
+          PYEOF
+          done
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: lint-reports
+          path: '**/build/reports/lint-results-debug.*'
+          if-no-files-found: ignore
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
