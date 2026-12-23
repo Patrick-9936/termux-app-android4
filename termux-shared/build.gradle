@@ -15,6 +15,9 @@ android {
         implementation "io.noties.markwon:linkify:$markwonVersion"
         implementation "io.noties.markwon:recycler:$markwonVersion"
         implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
+        // Android 4.2.2 port: org.jetbrains.annotations was previously pulled in transitively by
+        // androidx.window -> kotlin-stdlib; declare it directly after removing androidx.window.
+        implementation "org.jetbrains:annotations:23.0.0"
 
         // termux Android 4.2.2 port: androidx.window dependency removed; ViewUtils uses Display APIs.
 
