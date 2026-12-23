@@ -193,7 +193,7 @@ jobs:
             - minSdkVersion 17, targetSdkVersion 28, compileSdkVersion 30
             - Legacy multidex + core library desugaring (desugar_jdk_libs 1.1.5)
             - libtermux.so rebuilt from source with NDK 22.1.7171670, APP_PLATFORM=android-17
-            - API-17 armv7 bootstrap embedded: bootstrap-api17-v0.2-compat (37 packages, API17 APT repo on GitHub Pages)
-            - libandroid-compat.so (compat-v0.2) preloaded first in bin/login before libtermux-exec
-            - Bootstrap + compat statically audited (0 unresolved strong symbols); first on-device run on SM-T110 pending
+            - API-17 armv7 bootstrap embedded: bootstrap-api17-v0.3-compat (41 packages, RUNPATH on all ELFs, bootstrap second-stage postinst, API17 APT repo on GitHub Pages)
+            - libandroid-compat.so (compat-v0.3, RUNPATH added) preloaded first in bin/login before libtermux-exec; old-kernel syscall fallbacks included
+            - Bootstrap + compat statically audited (0 unresolved strong symbols, audit PASS); first on-device run on SM-T110 pending
             - Built by GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

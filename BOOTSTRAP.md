@@ -20,19 +20,21 @@
 
 Release `android4-v0.1` embedded the **stock upstream API-24 bootstrap** as a placeholder.
 Starting with `android4-v0.2` the workflow embeds the custom API-17 bootstrap
-`bootstrap-arm-api17-compat.zip` from release `bootstrap-api17-v0.2-compat` in
+`bootstrap-arm-api17-v0.3-compat.zip` from release `bootstrap-api17-v0.3-compat` in
 `Patrick-9936/termux-packages-android4` via the repository Variables:
 
 ```
-TERMUX_BOOTSTRAP_ARM_URL    = https://github.com/Patrick-9936/termux-packages-android4/releases/download/bootstrap-api17-v0.2-compat/bootstrap-arm-api17-compat.zip
-TERMUX_BOOTSTRAP_ARM_SHA256 = bf44569d3040abd92e14a869e8c17a96263731d9c239de7cc9b5690102b0dc61
+TERMUX_BOOTSTRAP_ARM_URL    = https://github.com/Patrick-9936/termux-packages-android4/releases/download/bootstrap-api17-v0.3-compat/bootstrap-arm-api17-v0.3-compat.zip
+TERMUX_BOOTSTRAP_ARM_SHA256 = 7ed66e1a607a0f33aa66f5b54ecd1dc1ef0d4aa62ae73b10d662b6fcbc3bffd5
 ```
 
-It contains 37 API-17-built packages (apt, dpkg, pkg, bash, dash, coreutils, curl, openssl,
-libc++, termux-exec, termux-tools, ...), the `libandroid-compat.so` shim (compat-v0.2, sha256
-`a9fc7607d172e52d6a6df702a13054cf9de3ec052252e685c375f3345626c5d1`) in `lib/`, and a patched
-`bin/login` that preloads `libandroid-compat.so` first, then `libtermux-exec-ld-preload.so`, with
-the missing-busybox probe replaced by a shell `:` probe. APT points at
+It contains 41 API-17-built packages (apt, dpkg, pkg, bash, dash, coreutils, curl, openssl,
+libc++, termux-exec, termux-tools, busybox, nano, unzip, patch, ...), every ELF carrying
+`RUNPATH=/data/data/com.termux/files/usr/lib`, `LD_LIBRARY_PATH` exported in `bin/login`, the
+bootstrap second-stage postinst script, the `libandroid-compat.so` shim (compat-v0.3 with RUNPATH
+added for the audit, sha256 `e0c968896d560ea40472256de8273f37f571d4bdf7e41227ee1d457a2447a3e9`)
+in `lib/`, and a patched `bin/login` that preloads `libandroid-compat.so` first, then
+`libtermux-exec-ld-preload.so`. APT points at
 `https://patrick-9936.github.io/termux-packages-android4/apt stable main`. The replacement
 mechanism below remains fully functional for future bootstrap drops.
 
